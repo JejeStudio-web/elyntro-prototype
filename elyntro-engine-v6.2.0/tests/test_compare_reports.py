@@ -46,3 +46,32 @@ def test_case_mismatch_is_rejected():
 def test_latency_regression_is_rejected():
     result = compare_reports.compare_reports(report("base", [True], [1.0]), report("candidate", [True], [2.0]))
     assert result["approved_for_further_review"] is False
+
+
+def test_duplicate_case_ids_are_rejected_instead_of_overwritten():
+    baseline = report("base", [True])
+    candidate = report("candidate", [True])
+    candidate["results"].append(dict(candidate["results"][0]))
+    result = compare_reports.compare_reports(baseline, candidate)
+    assert result["approved_for_further_review"] is False
+    assert any("unique" in reason for reason in result["reasons"])
+
+
+def test_non_finite_latency_ratio_is_rejected():
+    result = compare_reports.compare_reports(
+        report("base", [True]), report("candidate", [True]), float("nan")
+    )
+    assert result["approved_for_further_review"] is False
+    assert any("finite" in reason for reason in result["reasons"])
+
+
+def test_report_with_non_object_result_is_rejected(tmp_path):
+    import json
+    invalid = tmp_path / "invalid.json"
+    invalid.write_text(json.dumps({"schema_version": 1, "results": [None]}), encoding="utf-8")
+    try:
+        compare_reports.load_report(invalid)
+    except ValueError as exc:
+        assert "JSON object" in str(exc)
+    else:
+        raise AssertionError("invalid result item should be rejected")
